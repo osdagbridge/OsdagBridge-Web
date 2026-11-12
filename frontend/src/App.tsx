@@ -12,6 +12,7 @@ import { LogDock } from './components/docks/LogDock';
 import { ProjectLocationModal } from './components/dialogs/ProjectLocationModal';
 import { InputErrorDialog } from './components/dialogs/InputErrorDialog';
 import { MaterialInputsDialog } from './components/dialogs/MaterialInputsDialog';
+import { ViewportContainer } from './components/viewports/ViewportContainer';
 
 export default function App() {
   const darkMode = useBridgeStore((s) => s.darkMode);
@@ -56,7 +57,9 @@ export default function App() {
 
         <div className="app-center flex flex-col flex-1 min-h-[48vh] md:min-h-0 overflow-hidden min-w-0 relative">
           {/* Main workspace canvas area */}
-          <div className="main-canvas flex-1 min-h-0 w-full relative overflow-hidden bg-viewport" />
+          <div className="main-canvas flex-1 min-h-0 w-full relative overflow-hidden bg-viewport">
+            <ViewportContainer />
+          </div>
 
           {/* Log Window anchored at bottom of the center workspace */}
           {isLogDockOpen && <LogDock />}
