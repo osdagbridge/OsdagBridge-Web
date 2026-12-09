@@ -1,0 +1,1 @@
+export const additionalButtonClass = 'cursor-pointer select-none rounded-[5px] border border-input-border bg-surface px-3.5 py-1.5 text-center font-bold text-main transition-colors enabled:hover:bg-grouped enabled:active:bg-border disabled:cursor-not-allowed disabled:bg-input-disabled disabled:text-muted';
