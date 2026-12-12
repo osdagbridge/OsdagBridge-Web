@@ -109,6 +109,9 @@ interface BridgeState {
   fetchConstants: () => Promise<void>;
   fetchSchema: () => Promise<void>;
   updateField: (key: string, value: any) => void;
+  updateAdditionalInput: (key: string, value: any) => void;
+  updateMultipleAdditionalInputs: (values: Record<string, any>) => void;
+  resetAdditionalInputsDefaults: () => void;
   saveTypicalSection: (basicInputs: string, edits: TypicalEdit[]) => void;
   setAdditionalInputsOpen: (open: boolean) => void;
   toggleLock: () => void;
@@ -320,6 +323,22 @@ export const useBridgeStore = create<BridgeState>((set, get) => ({
       inputs: { ...state.inputs, [key]: value },
       requiredFieldErrors: state.requiredFieldErrors.filter((fieldKey) => fieldKey !== key),
     }));
+  },
+
+  updateAdditionalInput: (key, value) => {
+    set((state) => ({
+      additionalInputs: { ...state.additionalInputs, [key]: value },
+    }));
+  },
+
+  updateMultipleAdditionalInputs: (values) => {
+    set((state) => ({
+      additionalInputs: { ...state.additionalInputs, ...values },
+    }));
+  },
+
+  resetAdditionalInputsDefaults: () => {
+    set({ additionalInputs: {} });
   },
 
   saveTypicalSection: (basicInputs, edits) => set({ savedTypicalSection: { basicInputs, edits } }),

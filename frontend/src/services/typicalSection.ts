@@ -40,6 +40,9 @@ export interface TypicalField {
   controller?: string;
   modes?: Record<string, TypicalField>;
   mode_choices?: string[];
+  read_only?: boolean;
+  placeholder?: string;
+  enabled?: boolean;
 }
 
 export interface TypicalRows { fields: TypicalField[] }
