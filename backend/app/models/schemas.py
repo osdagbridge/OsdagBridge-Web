@@ -38,6 +38,23 @@ class AdditionalInputTab(BaseModel):  #validation for the additional input tab
     filler_column_index: Optional[Any] = None
     with_scroll: Optional[bool] = None
 
+class OutputDockSchema(BaseModel):
+    project_id: str
+    members: List[str]
+    loadcases: List[str]
+
+class DesignRequest(BaseModel):
+    project_id: str
+    member: Optional[str] = None
+    loadcase: str = "Design Envelope"
+
+class GirderDesignSchema(BaseModel):
+    member: str
+    loadcase: str
+    members: List[str]
+    design_loadcases: List[str]
+    dcr: Dict[str, Optional[float]]
+
 class ValidateFieldRequest(BaseModel):
     key: str
     value: Any
