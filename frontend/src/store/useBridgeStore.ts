@@ -17,7 +17,7 @@
  *   - No static fallback schema is used; the input dock shows an error state instead.
  */
 import { create } from 'zustand';
-import type { TypicalEdit } from '../services/typicalSection';
+import type { TypicalDraft } from '../services/typicalSection';
 import { UIFieldSchema, BridgeConstants } from '../types/schema';
 import {
   fetchMaterialCatalogue as apiFetchMaterialCatalogue,
@@ -77,7 +77,7 @@ interface BridgeState {
   materialDialog: MaterialDialogSelection | null;
   materialCatalogue: MaterialCatalogue | null;
   isAdditionalInputsOpen: boolean;
-  savedTypicalSection: { basicInputs: string; edits: TypicalEdit[] } | null;
+  savedTypicalSection: (TypicalDraft & { basicInputs: string }) | null;
   requiredFieldErrors: string[];
 
   // ── UI dock visibility ─────────────────────────────────────────────────────
@@ -118,7 +118,7 @@ interface BridgeState {
   updateField: (key: string, value: any) => void;
   setMaterialDialog: (selection: MaterialDialogSelection | null) => void;
   fetchMaterialCatalogue: (refresh?: boolean) => Promise<MaterialCatalogue>;
-  saveTypicalSection: (basicInputs: string, edits: TypicalEdit[]) => void;
+  saveTypicalSection: (basicInputs: string, draft?: TypicalDraft) => void;
   setAdditionalInputsOpen: (open: boolean) => void;
   toggleLock: () => void;
   toggleDock: () => void;
@@ -350,7 +350,9 @@ export const useBridgeStore = create<BridgeState>((set, get) => ({
     return materialCataloguePromise;
   },
 
-  saveTypicalSection: (basicInputs, edits) => set({ savedTypicalSection: { basicInputs, edits } }),
+  saveTypicalSection: (basicInputs, draft) => set({
+    savedTypicalSection: draft ? { ...draft, basicInputs } : null,
+  }),
   setAdditionalInputsOpen: (open) => {
     if (!open) {
       set({ isAdditionalInputsOpen: false });

@@ -1,24 +1,47 @@
 """Initialize and validate the Web Typical Section draft with Core."""
 from copy import deepcopy
+from functools import lru_cache
 from math import isfinite
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
+from app.api.additional_input_schema import router as schema_router
+from osdagbridge_core import RESOURCE_DIR
 from osdagbridge_core.utils import common as c
+from osdagbridge_core.utils.codes import keyfile as k
+from osdagbridge_core.utils.codes.irc5_2015 import IRC5_2015
 from osdagbridge_core.bridge_types.plate_girder.defaults import BASIC_INPUT_DICT, solve_extend_basic_input_dict
 from osdagbridge_core.bridge_types.plate_girder.ui_fields import FrontendData
 from osdagbridge_core.bridge_types.plate_girder.ui_fields_additional_input import ADDITIONAL_INPUTS_SCHEMA
 from osdagbridge_core.bridge_types.plate_girder.validator import BridgeInputValidator
 
-router = APIRouter(prefix="/additional-inputs", tags=["Additional Inputs"])
+router = APIRouter()
+router.include_router(schema_router)
+
+# Only these Basic Inputs affect Core's section sizing. Never cache project details or edits.
+_DEFAULT_INPUT_KEYS = (
+    c.KEY_SPAN, c.KEY_CARRIAGEWAY_WIDTH, c.KEY_INCLUDE_MEDIAN, c.KEY_FOOTPATH, c.KEY_DESIGN_MODE,
+)
+
+
+@lru_cache(maxsize=1)
+def _basic_fields(database_signature):
+    # Core reads both grade lists from SQLite when building the Basic Inputs schema.
+    return FrontendData().input_values()
 
 
 def _initialize_defaults(inputs):
-    # Core's initializer overwrites and expands its argument: never pass the imported template.
     working = deepcopy(BASIC_INPUT_DICT)
     errors = {}
-    basic_fields = FrontendData().input_values()
+    try:
+        database = RESOURCE_DIR / "Intg_osdag.sqlite"
+        stat = database.stat()
+    except OSError:
+        # Let Core initialize a missing catalogue instead of using stale choices.
+        basic_fields = FrontendData().input_values()
+    else:
+        basic_fields = _basic_fields((database, stat.st_mtime_ns, stat.st_size))
     labels = {field[0]: field[1] for field in basic_fields}
     working.update({key: inputs[key] for key in labels.keys() & inputs.keys() & working.keys()})
     for key, label, _, choices, _, _, meta in basic_fields:
@@ -43,8 +66,9 @@ def _initialize_defaults(inputs):
             errors.setdefault(key, f"{labels[key]}: enter a finite numeric value.")
     if errors:
         raise HTTPException(status_code=422, detail=errors)
+    defaults_key = tuple((key, working[key]) for key in _DEFAULT_INPUT_KEYS)
     try:
-        solve_extend_basic_input_dict(working)
+        working.update(deepcopy(_section_defaults(defaults_key)))
     except (ValueError, ArithmeticError) as error:
         raise HTTPException(status_code=422, detail=f"Could not initialize Typical Section: {error}") from error
 
@@ -115,104 +139,112 @@ def _field_states(d, fields):
     return states
 
 
+_FLEXIBLE, _SEMI_RIGID, _RIGID = k.KEY_CRASH_BARRIER_TYPE
+_RCC_RAILING, _STEEL_RAILING = k.KEY_RAILING_TYPE
+
+
+def _shape(kind, *, footpath=None, railing=None, variant=None):
+    # Core fills a fresh dimensions dictionary for each IRC 5 shape.
+    return IRC5_2015.cl_109_6_3_shapes(kind, footpath, railing, {}, variant)
+
+
+def _metallic_beam(selection):
+    # The load helper takes a variant name, while the shape helper takes a beam key.
+    single, double = k.KEY_METALLIC_CRASH_BARRIER_TYPE
+    return ("Double", double) if "Double" in selection else ("Single", single)
+
+
+def _railing_key(selection):
+    return _STEEL_RAILING if selection == c.VALUES_RAILING_TYPE[1] else _RCC_RAILING
+
+
 def _refresh_barrier(d):
-    from osdagbridge_core.utils.codes.irc5_2015 import IRC5_2015
-    from osdagbridge_core.utils.codes import keyfile as k
     from osdagbridge_core.bridge_components.super_structure.crash_barrier import geometry, properties
 
     selection = d[c.KEY_CB_TYPE]
     if selection == "Custom":
         return
+
+    footpath = d[c.KEY_FOOTPATH]
+    standard, high = k.KEY_RIGID_CRASH_BARRIER_TYPE
     if "Metallic" in selection:
-        double = "Double" in selection
-        shape = IRC5_2015.cl_109_6_3_shapes(
-            k.KEY_CRASH_BARRIER_TYPE[1], c.VALUES_FOOTPATH[0], None, {},
-            k.KEY_METALLIC_CRASH_BARRIER_TYPE[int(double)],
-        )
-        load = properties.metallic_edge_barrier_load(
-            "Double" if double else "Single", post_spacing=d[c.KEY_CB_POST_SPACING] * 1000,
-        )
+        variant, beam = _metallic_beam(selection)
+        shape = _shape(_SEMI_RIGID, footpath=c.VALUES_FOOTPATH[0], variant=beam)
+        load = properties.metallic_edge_barrier_load(variant, post_spacing=d[c.KEY_CB_POST_SPACING] * 1000)
+        area = None
+    elif high in selection:
+        shape = _shape(_RIGID, footpath=footpath, variant=high)
+        area = geometry.high_containment_barrier_area()
+        load = properties.high_containment_barrier_load()
+    elif footpath == c.VALUES_FOOTPATH[0]:
+        shape = _shape(_RIGID, footpath=footpath, variant=standard)
+        area = geometry.rigid_barrier_no_footpath_area()
+        load = properties.rigid_barrier_no_footpath_load()
     else:
-        footpath = d[c.KEY_FOOTPATH]
-        has_footpath = footpath != c.VALUES_FOOTPATH[0]
-        steel = d[c.KEY_RL_TYPE] == c.VALUES_RAILING_TYPE[1]
-        high = selection == "IRC 5 - High Containment RCC Crash Barrier"
-        railing = k.KEY_RAILING_TYPE[int(steel)] if has_footpath else None
-        shape = IRC5_2015.cl_109_6_3_shapes(
-            k.KEY_CRASH_BARRIER_TYPE[2], footpath, railing, {}, k.KEY_RIGID_CRASH_BARRIER_TYPE[int(high)],
-        )
-        if high:
-            area = geometry.high_containment_barrier_area()
-            load = properties.high_containment_barrier_load()
-        elif has_footpath:
-            area = geometry.rigid_barrier_with_railing_area("steel" if steel else "rcc")
-            load = properties.steel_railing_load() if steel else properties.rcc_railing_load()
-        else:
-            area = geometry.rigid_barrier_no_footpath_area()
-            load = properties.rigid_barrier_no_footpath_load()
-        d.update({c.KEY_CB_DENSITY: c.DEFAULT_CONCRETE_DENSITY,
-                  c.KEY_CB_AREA: round(area["barrier_area"] / 1e6, 4)})
-    d.update({c.KEY_CB_WIDTH: round(shape[c.KEY_CB_WIDTH] / 1000, 3),
-              c.KEY_CB_HEIGHT: round(shape[c.KEY_CB_HEIGHT] / 1000, 3),
-              c.KEY_CB_LOAD: round(load["total_load_kN_per_m"], 2)})
+        railing = _railing_key(d[c.KEY_RL_TYPE])
+        shape = _shape(_RIGID, footpath=footpath, railing=railing, variant=standard)
+        steel = railing == _STEEL_RAILING
+        area = geometry.rigid_barrier_with_railing_area("steel" if steel else "rcc")
+        load = properties.steel_railing_load() if steel else properties.rcc_railing_load()
+
+    # Core uses mm and mm². The dialog shows metres and square metres.
+    if area is not None:
+        d[c.KEY_CB_DENSITY] = c.DEFAULT_CONCRETE_DENSITY
+        d[c.KEY_CB_AREA] = round(area["barrier_area"] / 1e6, 4)
+    d[c.KEY_CB_WIDTH] = round(shape[c.KEY_CB_WIDTH] / 1000, 3)
+    d[c.KEY_CB_HEIGHT] = round(shape[c.KEY_CB_HEIGHT] / 1000, 3)
+    d[c.KEY_CB_LOAD] = round(load["total_load_kN_per_m"], 2)
 
 
 def _refresh_median(d):
-    from osdagbridge_core.utils.codes.irc5_2015 import IRC5_2015
-    from osdagbridge_core.utils.codes import keyfile as k
     from osdagbridge_core.bridge_components.super_structure.median import geometry, properties
 
-    if d[c.KEY_INCLUDE_MEDIAN] != c.VALUES_NO_YES[1] or d[c.KEY_MD_TYPE] == "Custom":
-        return
     selection = d[c.KEY_MD_TYPE]
+    if d[c.KEY_INCLUDE_MEDIAN] != c.VALUES_NO_YES[1] or selection == "Custom":
+        return
+
+    kerb, concrete, metallic = k.KEY_MEDIAN_TYPE
     if "Metallic" in selection:
-        double = "Double" in selection
-        shape = IRC5_2015.cl_109_6_3_shapes(
-            k.KEY_MEDIAN_TYPE[2], None, None, {}, k.KEY_METALLIC_CRASH_BARRIER_TYPE[int(double)],
-        )
-        width, height = shape["kerb_bottom_width"], shape["post_height"] + shape["kerb_height"]
-        load = properties.median_metallic_barrier_load(
-            "Double" if double else "Single", post_spacing=d[c.KEY_MD_POST_SPACING] * 1000,
-        )
+        variant, beam = _metallic_beam(selection)
+        shape = _shape(metallic, variant=beam)
+        width = shape["kerb_bottom_width"]
+        height = shape["post_height"] + shape["kerb_height"]
+        load = properties.median_metallic_barrier_load(variant, post_spacing=d[c.KEY_MD_POST_SPACING] * 1000)
+        area = None
+    elif kerb in selection:
+        shape = _shape(kerb)
+        width, height = shape["kerb_bottom_width"], shape["kerb_height"]
+        area = geometry.median_raised_kerb_area()["kerb_area"]
+        load = properties.median_raised_kerb_load()
     else:
-        kerb = selection == "IRC 5 - Raised Kerb"
-        shape = IRC5_2015.cl_109_6_3_shapes(k.KEY_MEDIAN_TYPE[0 if kerb else 1], None, None, {}, None)
-        if kerb:
-            width, height = shape["kerb_bottom_width"], shape["kerb_height"]
-            area = geometry.median_raised_kerb_area()["kerb_area"]
-            load = properties.median_raised_kerb_load()
-        else:
-            width, height = shape[c.KEY_MD_WIDTH], shape["barrier_height"]
-            area = geometry.median_rcc_crash_barrier_area()["total_area"]
-            load = properties.median_rcc_barrier_load()
-        d.update({c.KEY_MD_DENSITY: c.DEFAULT_CONCRETE_DENSITY, c.KEY_MD_AREA: round(area / 1e6, 4)})
-    d.update({c.KEY_MD_WIDTH: round(width / 1000, 3), c.KEY_MD_HEIGHT: round(height / 1000, 3),
-              c.KEY_MD_LOAD: round(load["total_load_kN_per_m"], 2)})
+        shape = _shape(concrete)
+        width, height = shape[c.KEY_MD_WIDTH], shape["barrier_height"]
+        area = geometry.median_rcc_crash_barrier_area()["total_area"]
+        load = properties.median_rcc_barrier_load()
+
+    if area is not None:
+        d[c.KEY_MD_DENSITY] = c.DEFAULT_CONCRETE_DENSITY
+        d[c.KEY_MD_AREA] = round(area / 1e6, 4)
+    d[c.KEY_MD_WIDTH] = round(width / 1000, 3)
+    d[c.KEY_MD_HEIGHT] = round(height / 1000, 3)
+    d[c.KEY_MD_LOAD] = round(load["total_load_kN_per_m"], 2)
 
 
 def _refresh_railing(d):
-    from osdagbridge_core.utils.codes.irc5_2015 import IRC5_2015
-    from osdagbridge_core.utils.codes import keyfile as k
     from osdagbridge_core.bridge_components.super_structure.railing.geometry import railing_dead_load_kN_m
 
     selection = d[c.KEY_RL_TYPE]
-    custom = selection == "Custom"
-    if not custom or d[c.KEY_RL_LOAD_MODE] == "As per IRC 6":
-        d[c.KEY_RL_LOAD_VALUE] = round(railing_dead_load_kN_m(), 3)
-    if custom:
-        return
+    if selection != "Custom":
+        shape = _shape(_RIGID, footpath=c.VALUES_FOOTPATH[1], railing=_railing_key(selection))
+        d[c.KEY_RL_LOAD_MODE] = "As per IRC 6"
+        if shape.get("railing_width") is not None:
+            d[c.KEY_RL_WIDTH] = round(shape["railing_width"] / 1000, 3)
+        # Core leaves some heights unspecified. Restore its default after a custom edit.
+        height = shape.get("railing_height")
+        d[c.KEY_RL_HEIGHT] = round(height / 1000, 3) if height is not None else 1.1
 
-    steel = selection == c.VALUES_RAILING_TYPE[1]
-    shape = IRC5_2015.cl_109_6_3_shapes(
-        k.KEY_CRASH_BARRIER_TYPE[2], c.VALUES_FOOTPATH[1], k.KEY_RAILING_TYPE[int(steel)], {}, None,
-    )
-    d[c.KEY_RL_LOAD_MODE] = "As per IRC 6"
-    width = shape.get("railing_width")
-    height = shape.get("railing_height")
-    if width is not None:
-        d[c.KEY_RL_WIDTH] = round(width / 1000, 3)
-    # The standard shape can leave height unspecified. Restore the Core default.
-    d[c.KEY_RL_HEIGHT] = round(height / 1000, 3) if height is not None else 1.1
+    if d[c.KEY_RL_LOAD_MODE] == "As per IRC 6":
+        d[c.KEY_RL_LOAD_VALUE] = round(railing_dead_load_kN_m(), 3)
 
 
 def _refresh_wearing_course(d):
@@ -220,9 +252,11 @@ def _refresh_wearing_course(d):
         BITUMINOUS_DENSITY_kN_m3, WET_CONCRETE_DENSITY_kN_m3,
     )
 
-    density = {"Concrete": WET_CONCRETE_DENSITY_kN_m3, "Bituminous": BITUMINOUS_DENSITY_kN_m3}
-    if d[c.KEY_WC_MATERIAL] in density:
-        d[c.KEY_WC_DENSITY] = density[d[c.KEY_WC_MATERIAL]]
+    material = d[c.KEY_WC_MATERIAL]
+    if material == "Concrete":
+        d[c.KEY_WC_DENSITY] = WET_CONCRETE_DENSITY_kN_m3
+    elif material == "Bituminous":
+        d[c.KEY_WC_DENSITY] = BITUMINOUS_DENSITY_kN_m3
 
 
 def _solve_layout(d, changed_field="spacing"):
@@ -282,18 +316,25 @@ def _apply_edit(d, edit, fields, validator):
         _solve_layout(d)
 
 
-@router.post("/typical-section")
+@lru_cache(maxsize=32)
+def _section_defaults(basic_inputs):
+    # Core expands its argument in place, including unrelated per-girder and member data.
+    working = deepcopy(BASIC_INPUT_DICT)
+    working.update(basic_inputs)
+    solve_extend_basic_input_dict(working)
+    _refresh_barrier(working)
+    _refresh_median(working)
+    _refresh_railing(working)
+    _refresh_wearing_course(working)
+    _solve_layout(working)
+    # Keep only the tab's fields and the footpath count needed for subsequent layout edits.
+    return {key: working.get(key) for key in (*_fields(), c.KEY_TS_NO_OF_FOOTPATHS)}
+
+
+@router.post("/additional-inputs/typical-section", tags=["Additional Inputs"])
 def evaluate_typical_section(payload: TypicalSectionRequest):
     working = _initialize_defaults(payload.inputs)
     fields = _fields()
-    try:
-        _refresh_barrier(working)
-        _refresh_median(working)
-        _refresh_railing(working)
-        _refresh_wearing_course(working)
-        _solve_layout(working)
-    except (ValueError, ArithmeticError) as error:
-        raise HTTPException(status_code=422, detail=f"Could not initialize Typical Section: {error}") from error
 
     # Apply edits on the server's defaults so derived fields cannot be overridden by the client.
     validator = BridgeInputValidator()

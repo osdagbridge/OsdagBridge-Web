@@ -22,6 +22,7 @@
  */
 
 import axios from 'axios';
+import type { AdditionalTab } from '../types/additionalInputs';
 import { UIFieldSchema, ValidateFieldResponse, BridgeConstants } from '../types/schema';
 import { WeatherData, CoordinateLookup } from '../types/location';
 
@@ -364,10 +365,17 @@ export async function fetchRolledSections(): Promise<RolledSection[]> {
   }
 }
 
-/** Fetch Core's nested groups/rows; cancellation belongs to the dialog opening. */
-export async function fetchAdditionalInputsSchema(signal?: AbortSignal): Promise<import('./typicalSection').AdditionalTab[]> {
-  const res = await apiClient.get('/schema/additional', { signal });
-  return res.data;
+// The layout is independent of project inputs. Share it across dialog openings.
+let additionalSchema: Promise<AdditionalTab[]> | undefined;
+
+export function fetchAdditionalInputsSchema() {
+  additionalSchema ??= apiClient.get<AdditionalTab[]>('/schema/additional')
+    .then(response => response.data)
+    .catch(error => {
+      additionalSchema = undefined;
+      throw error;
+    });
+  return additionalSchema;
 }
 
 /**
