@@ -1,28 +1,33 @@
 /**
  * InputErrorDialog.tsx
  *
- * Modal mirroring desktop CustomMessageBox and CustomTitleBar
- * from osdagbridge.desktop.ui.dialogs.custom_messagebox.
- * Title defaults to "Input Error"; type "warning" (default) or "critical"
- * selects the desktop icon and OK button colours (orange / red).
+ * Show validation messages using the severity supplied by the bridge store.
+ * Desktop reference: ui/dialogs/custom_messagebox.py (CustomMessageBox).
  */
 
 import React, { useEffect, useCallback } from 'react';
 import { useBridgeStore } from '../../store/useBridgeStore';
-import { CustomTitleBar } from './CustomTitleBar';
+import { DraggableDialogTitleBar } from './DialogFrame';
 
 export const InputErrorDialog: React.FC = () => {
   const inputErrorDialog = useBridgeStore((s) => s.inputErrorDialog);
   const dismissInputErrorDialog = useBridgeStore((s) => s.dismissInputErrorDialog);
 
-  // Close on Escape
+  // Single shared handler — OK button, X button, and Esc all go through here
+  // so the follow-up business logic (e.g. reset field to min value) always runs.
+  const handleConfirm = useCallback(() => {
+    inputErrorDialog?.onOk?.();
+    dismissInputErrorDialog();
+  }, [inputErrorDialog, dismissInputErrorDialog]);
+
+  // Esc key → same as clicking OK
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
       if (e.key === 'Escape' && inputErrorDialog) {
-        dismissInputErrorDialog();
+        handleConfirm();
       }
     },
-    [inputErrorDialog, dismissInputErrorDialog],
+    [inputErrorDialog, handleConfirm],
   );
 
   useEffect(() => {
@@ -34,11 +39,6 @@ export const InputErrorDialog: React.FC = () => {
 
   const isCritical = inputErrorDialog.type === 'critical';
 
-  const handleOk = () => {
-    inputErrorDialog.onOk();
-    dismissInputErrorDialog();
-  };
-
   return (
     <div
       role="dialog"
@@ -49,10 +49,10 @@ export const InputErrorDialog: React.FC = () => {
     >
       {/* Dialog card — mirrors CustomMessageBox (1px solid #90AF13 border, white bg) */}
       <div className="bg-surface border border-accent rounded-[4px] min-w-[380px] max-w-[460px] shadow-[0_8px_24px_rgba(0,0,0,0.25)] overflow-hidden flex flex-col">
-        <CustomTitleBar
+        <DraggableDialogTitleBar
           title={inputErrorDialog.title ?? 'Input Error'}
           titleId="input-error-title"
-          onClose={dismissInputErrorDialog}
+          onClose={handleConfirm}
         />
 
         {/* ContentWidget — mirrors contentLayout (20px margins, icon, 12px text) */}
@@ -78,7 +78,7 @@ export const InputErrorDialog: React.FC = () => {
           <div className="flex justify-end mt-4">
             <button
               type="button"
-              onClick={handleOk}
+              onClick={handleConfirm}
               autoFocus
               className={`h-[30px] min-w-[70px] px-[18px] py-[5px] text-white border-0 rounded-[5px] text-xs font-semibold cursor-pointer transition-colors ${
                 isCritical

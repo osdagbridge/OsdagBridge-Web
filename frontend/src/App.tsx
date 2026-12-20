@@ -1,10 +1,16 @@
 /**
  * App.tsx
- * Root workbench layout styled with Tailwind CSS utility classes.
+ *
+ * Arrange the workbench docks and mount dialogs controlled by the bridge store.
+ * Desktop reference: ui/template_page.py (CustomWindow).
  */
 
 import React, { useEffect } from 'react';
 import { useBridgeStore } from './store/useBridgeStore';
+
+if (typeof window !== 'undefined') {
+  (window as any).useBridgeStore = useBridgeStore;
+}
 import { Header } from './components/layout/Header';
 import { InputDock } from './components/docks/InputDock';
 import { OutputDock } from './components/docks/OutputDock';
@@ -12,6 +18,11 @@ import { LogDock } from './components/docks/LogDock';
 import { ProjectLocationModal } from './components/dialogs/ProjectLocationModal';
 import { InputErrorDialog } from './components/dialogs/InputErrorDialog';
 import { MaterialInputsDialog } from './components/dialogs/MaterialInputsDialog';
+import { SteelDesignSummaryDialog } from './components/dialogs/SteelDesignSummaryDialog';
+import { TransverseMemberDesignDialog } from './components/dialogs/TransverseMemberDesignDialog';
+import { DeckDesignDialog } from './components/dialogs/DeckDesignDialog';
+import { GenerateResultsDialog } from './components/dialogs/GenerateResultsDialog';
+import { ReportOptionsDialog } from './components/dialogs/ReportOptionsDialog';
 
 export default function App() {
   const darkMode = useBridgeStore((s) => s.darkMode);
@@ -65,10 +76,15 @@ export default function App() {
         <OutputDock />
       </div>
 
-      {/* Modals */}
+      {/* Dialog visibility is owned by the bridge store. */}
       <ProjectLocationModal />
       <InputErrorDialog />
       {materialDialog && <MaterialInputsDialog key={`${materialDialog.member}:${materialDialog.grade}`} />}
+      <SteelDesignSummaryDialog />
+      <TransverseMemberDesignDialog />
+      <DeckDesignDialog />
+      <GenerateResultsDialog />
+      <ReportOptionsDialog />
     </div>
   );
 }

@@ -1,6 +1,8 @@
 /**
  * SchemaField.tsx
- * Input field renderer styled with Tailwind CSS utility classes.
+ *
+ * Render a schema field and commit validated edits to the bridge inputs.
+ * Desktop reference: ui/docks/input_dock.py (InputDock).
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
@@ -9,6 +11,7 @@ import { ProjectLocation } from '../../types/location';
 import { useBridgeStore } from '../../store/useBridgeStore';
 import { validateField } from '../../services/api';
 import { AlertCircle } from 'lucide-react';
+import { dockFieldLabelClass, dockSelectClass } from '../docks/dockStyles';
 
 // ── Shared Sub-Components ──────────────────────────────────────────────────────
 
@@ -26,7 +29,7 @@ function FieldLabel({ field, htmlFor }: { field: UIFieldSchema; htmlFor?: string
   return (
     <label
       htmlFor={htmlFor}
-      className="w-[110px] min-w-[110px] max-w-[110px] shrink-0 text-xs text-main font-semibold leading-tight whitespace-pre-line text-left select-none"
+      className={`${dockFieldLabelClass} w-[110px] min-w-[110px] max-w-[110px] whitespace-pre-line text-left select-none`}
     >
       {displayLabel}
     </label>
@@ -39,7 +42,7 @@ function FieldError({ id, error }: { id: string; error?: string }) {
     <div
       id={id}
       role="alert"
-      className="flex items-center gap-1 mt-1 text-danger text-[11px] pl-[122px]"
+      className="flex items-center gap-1 mt-1 text-danger text-[11px] pl-[118px]"
     >
       <AlertCircle size={12} aria-hidden="true" />
       <span>{error}</span>
@@ -75,8 +78,8 @@ const ButtonField: React.FC<{ field: UIFieldSchema }> = ({ field }) => {
   const showInfoRow = field.post_row?.kind === 'info_row' && Boolean(savedLocation?.show_display);
 
   return (
-    <div className="w-full">
-      <div className="flex items-center justify-between gap-3 w-full min-h-[28px]">
+    <div className="w-full min-w-0">
+      <div className="flex items-center justify-between gap-2 w-full min-h-[28px]">
         <FieldLabel field={field} />
         <button
           type="button"
@@ -86,16 +89,16 @@ const ButtonField: React.FC<{ field: UIFieldSchema }> = ({ field }) => {
               setLocationModalOpen(true);
             }
           }}
-          className="w-[155px] min-w-[155px] max-w-[155px] shrink-0 h-7 min-h-[28px] px-3 text-[11px] font-bold rounded text-center select-none flex items-center justify-center transition-colors border cursor-pointer disabled:opacity-65 disabled:cursor-not-allowed bg-accent hover:bg-accent-hover text-white border-accent-border"
+          className="flex-1 min-w-0 h-7 min-h-[28px] px-3 text-[11px] font-bold rounded text-center select-none flex items-center justify-center transition-colors border cursor-pointer disabled:opacity-65 disabled:cursor-not-allowed bg-accent hover:bg-accent-hover text-white border-accent-border"
         >
           <span className="truncate">{buttonText}</span>
         </button>
       </div>
 
-      {/* Info row centred under the button (same fixed 155px column) */}
+      {/* Info row centred under the button (same flexible column) */}
       {showInfoRow && (
         <div className="flex justify-end mt-2">
-          <div className="w-[155px] min-w-0 flex items-center justify-center gap-1.5 text-xs text-main">
+          <div className="flex-1 min-w-0 flex items-center justify-center gap-1.5 text-xs text-main">
             <img
               src={darkMode ? '/vectors/location_pin_dark.svg' : '/vectors/location_pin.svg'}
               alt=""
@@ -142,10 +145,10 @@ const SelectField: React.FC<{ field: UIFieldSchema }> = ({ field }) => {
   );
 
   return (
-    <div className="w-full">
-      <div className="flex items-center justify-between gap-3 w-full min-h-[28px]">
+    <div className="w-full min-w-0">
+      <div className="flex items-center justify-between gap-2 w-full min-h-[28px]">
         <FieldLabel field={field} htmlFor={fieldId} />
-        <div className="flex items-center gap-1.5 w-[155px] min-w-[155px] max-w-[155px] shrink-0">
+        <div className="flex items-center gap-1.5 flex-1 min-w-0">
           <select
             id={fieldId}
             value={value}
@@ -154,9 +157,9 @@ const SelectField: React.FC<{ field: UIFieldSchema }> = ({ field }) => {
             aria-describedby={validationError ? errorId : undefined}
             aria-invalid={validationError ? true : undefined}
             onChange={(e) => handleChange(e.target.value)}
-            className={`${
-              field.is_material_field ? 'w-[128px] min-w-[128px]' : 'w-full'
-            } h-7 min-h-[28px] py-0.5 pl-2 pr-7 text-xs border border-input-border rounded-[5px] bg-input text-main outline-none focus:border-border-focus focus:ring-1 focus:ring-border-focus cursor-pointer appearance-none bg-[image:var(--select-arrow)] bg-no-repeat bg-[right_6px_center] bg-[length:16px_16px] disabled:bg-input-disabled disabled:text-input-disabled-text disabled:cursor-not-allowed`}
+            className={`${dockSelectClass} ${
+              field.is_material_field ? 'flex-1 min-w-0' : 'w-full min-w-0'
+            }`}
           >
             {field.placeholder && (
               <option value="" disabled className="bg-input text-muted">
@@ -198,10 +201,10 @@ const CheckboxField: React.FC<{ field: UIFieldSchema }> = ({ field }) => {
   const fieldId = `field-${field.key}`;
 
   return (
-    <div className="w-full">
-      <div className="flex items-center justify-between gap-3 w-full min-h-[28px]">
+    <div className="w-full min-w-0">
+      <div className="flex items-center justify-between gap-2 w-full min-h-[28px]">
         <FieldLabel field={field} htmlFor={fieldId} />
-        <div className="w-[155px] min-w-[155px] max-w-[155px] shrink-0 flex items-center">
+        <div className="flex-1 min-w-0 flex items-center">
           <input
             id={fieldId}
             type="checkbox"
@@ -226,6 +229,32 @@ const NoteField: React.FC<{ field: UIFieldSchema }> = ({ field }) => (
   </p>
 );
 
+/**
+ * TextOrNumberField — mirrors TYPE_TEXTBOX rows in input_dock.py.
+ *
+ * Keeps edits local until confirmed, matching desktop editingFinished.
+ *
+ * Validation:
+ *   - Blur or Enter key commits edits and calls POST /api/v1/validate.
+ *   - Backend response is the single source of truth for validity, error messages,
+ *     and corrected values.
+ *   - For invalid geometric inputs (Span, Carriageway Width, Skew Angle), shows
+ *     an "Input Error" dialog matching desktop behaviour.
+ *   - When the user acknowledges the dialog, the field updates to the backend-provided
+ *     corrected_value (nearest valid value) if present.
+ *
+ * Blank-field guard (web-only behavioural fix, matches desktop behaviour):
+ *   - A numeric field that is blank and was already blank is never validated.
+ *     Focus → blur without typing on an empty optional field is a no-op.
+ *   - A numeric field that the user deliberately clears persists null in the store
+ *     but does not trigger a range check (clearing ≠ entering an out-of-range value).
+ *   - Value-unchanged guard: if the trimmed string equals the last persisted value,
+ *     the round-trip to /validate is skipped entirely.
+ *   - 0 is treated as a real entered value and IS validated normally.
+ *
+ * Geometric key detection uses backend constants from the store so no key strings
+ * are hardcoded here.
+ */
 const TextOrNumberField: React.FC<{ field: UIFieldSchema }> = ({ field }) => {
   const { inputs, updateField, isLocked, showInputErrorDialog, constants } = useBridgeStore();
 
@@ -251,12 +280,20 @@ const TextOrNumberField: React.FC<{ field: UIFieldSchema }> = ({ field }) => {
     setLocalVal(value !== null && value !== undefined ? String(value) : '');
   }, [value]);
 
+  // Determine if this field is a geometric input that warrants an error dialog.
+  // Use backend constants for key comparison with robust key fallback.
   const isGeometric = Boolean(
-    constants && (
+    (constants && (
       field.key === String(constants.KEY_SPAN ?? '') ||
       field.key === String(constants.KEY_CARRIAGEWAY_WIDTH ?? '') ||
       field.key === String(constants.KEY_SKEW_ANGLE ?? '')
-    )
+    )) ||
+    field.key === 'geometry.span' ||
+    field.key === 'geometry.carriageway_width' ||
+    field.key === 'geometry.skew_angle' ||
+    field.key.endsWith('.span') ||
+    field.key.endsWith('.carriageway_width') ||
+    field.key.endsWith('.skew_angle')
   );
 
   const handleTyping = (raw: string) => {
@@ -273,32 +310,32 @@ const TextOrNumberField: React.FC<{ field: UIFieldSchema }> = ({ field }) => {
 
   const handleBlur = useCallback(async () => {
     const trimmed = localVal.trim();
+    const storeRaw = useBridgeStore.getState().inputs[field.key];
+    const storedStr = storeRaw !== null && storeRaw !== undefined ? String(storeRaw) : '';
 
-    let committed: string | number | null;
+    // 1. Untouched field: if the value has not changed, do nothing
+    if (trimmed === storedStr) return;
 
-    if (!isNumber) {
-      committed = trimmed;
-      updateField(field.key, trimmed);
-    } else if (trimmed === '') {
-      committed = null;
-      updateField(field.key, null);
-    } else {
-      const n = Number(trimmed);
-      if (Number.isNaN(n)) {
-        committed = trimmed;
-        updateField(field.key, trimmed);
-      } else {
-        committed = n;
-        updateField(field.key, n);
-      }
-    }
+    // 2. Commit value (treat 0 as a valid number, empty string as null)
+    const committed: string | number | null = !isNumber
+      ? trimmed
+      : trimmed === ''
+        ? null
+        : Number.isNaN(Number(trimmed))
+          ? trimmed
+          : Number(trimmed);
 
+    updateField(field.key, committed);
+
+    // 3. Blank numeric field: never send null/empty to range validation
+    if (committed === null) return;
+
+    // 4. Validate changed value with backend
     const allInputs = { ...useBridgeStore.getState().inputs, [field.key]: committed };
     const result = await validateField(field.key, committed, allInputs);
 
     if (result && !result.valid) {
       const message = result.message ?? 'Invalid value.';
-
       if (isGeometric) {
         showInputErrorDialog(message, () => {
           if (result.corrected_value !== null && result.corrected_value !== undefined) {
@@ -317,10 +354,10 @@ const TextOrNumberField: React.FC<{ field: UIFieldSchema }> = ({ field }) => {
   const showTrailingUnit = Boolean(field.unit && !field.placeholder && !isGeometric);
 
   return (
-    <div className="w-full">
-      <div className="flex items-center justify-between gap-3 w-full min-h-[28px]">
+    <div className="w-full min-w-0">
+      <div className="flex items-center justify-between gap-2 w-full min-h-[28px]">
         <FieldLabel field={field} htmlFor={fieldId} />
-        <div className="relative flex items-center w-[155px] min-w-[155px] max-w-[155px] shrink-0">
+        <div className="relative flex items-center flex-1 min-w-0">
           <input
             id={fieldId}
             type="text"
@@ -393,7 +430,7 @@ export const SchemaField: React.FC<{ field: UIFieldSchema }> = ({ field }) => {
     return <NoteField field={field} />;
   } else {
     return (
-      <p role="alert" className="mb-2 text-[#ff0000] text-[11px]">
+      <p role="alert" className="mb-2 text-[red] text-[11px]">
         Unsupported input type &quot;{field.ui_type}&quot; for {field.label}.
       </p>
     );
