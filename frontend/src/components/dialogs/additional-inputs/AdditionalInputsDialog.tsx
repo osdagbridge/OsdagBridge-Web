@@ -18,7 +18,11 @@ export function AdditionalInputsDialog() {
   const constants = useBridgeStore(s => s.constants);
   const hasInputError = useBridgeStore(s => s.inputErrorDialog !== null);
   const [snapshot] = useState(() => ({ ...useBridgeStore.getState().inputs }));
-  const [basicInputs] = useState(() => JSON.stringify(snapshot));
+  // Only these Basic Inputs change the section defaults. Others, such as a steel grade, must keep saved edits.
+  const [basicInputs] = useState(() => JSON.stringify([
+    constants?.KEY_SPAN, constants?.KEY_CARRIAGEWAY_WIDTH, constants?.KEY_INCLUDE_MEDIAN,
+    constants?.KEY_FOOTPATH, constants?.KEY_DESIGN_MODE,
+  ].map(key => snapshot[String(key)])));
   const [draft, setDraft] = useState<TypicalDraft | undefined>(() => {
     const saved = useBridgeStore.getState().savedTypicalSection;
     return saved?.basicInputs === basicInputs ? saved : undefined;
