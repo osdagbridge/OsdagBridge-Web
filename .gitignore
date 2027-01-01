@@ -14,6 +14,8 @@ node_modules/
 dist/
 dist-ssr/
 *.local
+# `tsc -b` emits a JS copy of the Vite config next to vite.config.ts
+frontend/vite.config.js
 
 # Editor & OS
 .vscode/

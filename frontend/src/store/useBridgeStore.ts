@@ -18,6 +18,7 @@
  */
 import { create } from 'zustand';
 import { UIFieldSchema, BridgeConstants } from '../types/schema';
+import { OsiLoadResponse } from '../types/osi';
 import {
   fetchMaterialCatalogue as apiFetchMaterialCatalogue,
   type MaterialCatalogue,
@@ -28,6 +29,9 @@ import {
   fetchBasicSchema,
   fetchSteelMaterials,
   fetchConcreteMaterials,
+  saveOSI_inputs,
+  loadOSI_inputs,
+  extractApiErrorMessage,
   type ConcreteMaterial,
   type SteelMaterial,
 } from '../services/api';
@@ -137,9 +141,17 @@ interface BridgeState {
   ) => void;
   dismissInputErrorDialog: () => void;
 
+  // OSI Save/Load (wired to the BFF native-dialog endpoints)
+  /** Web analog of CustomWindow.saveOSI_inputs (via the BFF native dialog). */
+  saveInputs: () => Promise<void>;
+  /** Web analog of CustomWindow.loadOSI_inputs (via the BFF native dialog). */
+  loadInputs: () => Promise<void>;
+  /** Web analog of InputDock.populate_from_dict: replace form state from an OSI dict. */
+  populateFromDict: (data: Record<string, any>) => void;
+  appendLog: (level: LogEntry['level'], message: string) => void;
+  osiBusy: boolean;
+
   // UI-only no-ops (kept so existing JSX references compile)
-  saveInputs: () => void;
-  loadInputs: () => void;
   saveLogs: () => void;
   export3DModel: (format: string) => void;
   exportCadImage: () => void;
@@ -216,6 +228,9 @@ export const useBridgeStore = create<BridgeState>((set, get) => ({
 
   // ── Input Error Dialog ─────────────────────────────────────────────────────
   inputErrorDialog: null,
+
+  // ── OSI Save/Load ──────────────────────────────────────────────────────────
+  osiBusy: false,
 
   // ── Viewport (display-only, drives Header button state) ───────────────────
   activeViewportTab: 'dual',
@@ -403,6 +418,163 @@ export const useBridgeStore = create<BridgeState>((set, get) => ({
   showInputErrorDialog: (message, onOk, options) => set({ inputErrorDialog: { message, onOk, ...options } }),
   dismissInputErrorDialog: () => set({ inputErrorDialog: null }),
 
+  // Append a log entry to the LogDock, mirroring desktop's log pane.
+  // Desktop: template_page.py save_log_messages() writes log pane text to file
+  // (L1798-1822); web appends to Zustand store instead (no native log file yet).
+  // Capped at 500 entries so repeated saves/actions can't grow the array.
+  appendLog: (level, message) =>
+    set((state) => ({
+      logs: [
+        ...state.logs,
+        {
+          id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          timestamp: formatLogTimestamp(),
+          level,
+          message,
+        },
+      ].slice(-500),
+    })),
+
+  // Web counterpart of InputDock.populate_from_dict (desktop
+  // input_dock.py L1076-1120). Replaces form state from a loaded .osi dict.
+  //
+  // DESKTOP (input_dock.py L1076-1120):
+  //   populate_from_dict(data) does:
+  //     1. self.parent.input_dict.clear(); self.parent.input_dict.update(data)
+  //        — mutates the live dict in place, keeping same object reference
+  //     2. Walks every QWidget child whose objectName matches a key in data
+  //        and sets widget text/combo value (QLineEdit.setText / QComboBox)
+  //     3. Signals blocked during widget updates to avoid cascading callbacks
+  //     4. Updates Project Location display and design mode
+  //   Web equivalent: we merge schema defaults + full loaded dict into the
+  //   Zustand store (no QWidget tree exists in the browser).
+  //
+  // WHY THE MERGE STRATEGY (defaults THEN full overlay)
+  // ====================================================
+  // 1. Start from schema defaults so keys absent from the file still render
+  //    (the web schema hides module-type fields like "Module", so a file saved
+  //    by an older web version may lack them).
+  // 2. Then overlay the ENTIRE loaded dict so unknown/future keys round-trip
+  //    unchanged. We never drop keys the backend didn't validate — preserving
+  //    them means a .osi edited by the desktop app keeps all its keys when
+  //    loaded into the web and re-saved.
+  populateFromDict: (data) => {
+    const defaults: Record<string, any> = {};
+    for (const field of get().schema) {
+      if (field.default !== undefined && field.default !== null) {
+        defaults[field.key] = field.default;
+      }
+    }
+    set({ inputs: { ...defaults, ...(data ?? {}) } });
+  },
+
+  // Web analog of CustomWindow.saveOSI_inputs (desktop template_page.py L829-854),
+  // invoked by the Header File/Database "Save Input" items and the InputDock
+  // Save button. There is deliberately no Ctrl+S web binding (browser-reserved;
+  // see the note in Header.tsx).
+  //
+  // DESKTOP (template_page.py L829-854):
+  //   saveOSI_inputs() opens QFileDialog.getSaveFileName, then
+  //   yaml.dump(self.input_dict, file), then CustomMessageBox success popup.
+  //   The Save menu entry (create_menu_bar_items L1835-1838) calls
+  //   common_design_func("Save") which then calls saveOSI_inputs().
+  //
+  // DIFFERENCE FROM DESKTOP:
+  //   • No modal popup — returns JSON; frontend shows its own toast/dialog.
+  //   • Does NOT call solve_extend_basic_input_dict (desktop calls it before
+  //     Design only, common_design_func L672-677) — Save/Load are
+  //     serialization-only.
+  //   • Busy flag prevents duplicate dialogs while one is pending.
+  saveInputs: async () => {
+    // Guard #1: one native dialog at a time. The BFF's QFileDialog is modal and
+    // blocks the single uvicorn event loop; a second click must not queue a
+    // second dialog while the first is open (per-tab guard; cross-tab is
+    // documented as a known single-user trade-off).
+    if (get().osiBusy) return;
+    // Guard #2: match the InputDock Save button's disabled condition
+    // (isLocked || schema empty). Menu/button clicks must not open a dialog
+    // when inputs are locked or the schema hasn't loaded.
+    if (get().isLocked || get().schema.length === 0) return;
+    set({ osiBusy: true });
+    try {
+      const res = await saveOSI_inputs(get().inputs);
+      if (res.status === 'saved') {
+        get().appendLog('success', `Saved OSI Successfully — ${res.path ?? ''}`.trim());
+      } else if (res.status === 'error') {
+        get().showInputErrorDialog(
+          res.message ?? 'The OSI file could not be saved.',
+          () => {},
+          { title: 'Unsaved File', type: 'warning' },
+        );
+      }
+      // 'cancelled' mirrors desktop: no message, no state change.
+      // Desktop returns silently on cancel (template_page L836-837).
+    } catch (err) {
+      get().showInputErrorDialog(
+        extractApiErrorMessage(err, 'Could not reach the backend to save the OSI file.'),
+        () => {},
+        { title: 'Unsaved File', type: 'critical' },
+      );
+    } finally {
+      // ALWAYS clear the busy flag so the UI doesn't stay stuck in
+      // "Working…" state even if the request threw.
+      set({ osiBusy: false });
+    }
+  },
+
+  // Web analog of CustomWindow.loadOSI_inputs (desktop template_page.py L856-907),
+  // invoked by the Header File → Load Input menu item.
+  //
+  // DESKTOP (template_page.py L856-907):
+  //   loadOSI_inputs() opens QFileDialog.getOpenFileName, yaml.safe_load(f),
+  //   validate_osi_inputs(data), then self.input_dock.populate_from_dict(data),
+  //   then CAD refresh (try/except), then CustomMessageBox success popup.
+  //
+  // DIFFERENCE FROM DESKTOP:
+  //   • Validation happens before returning data; frontend populates its Zustand
+  //     store via populateFromDict instead of mutating live QWidgets.
+  //   • Desktop re-renders CAD after load (template_page L891-894); web CAD
+  //     views are not yet wired to the store.
+  //   • Invalid/cancelled outcomes return JSON statuses instead of modal
+  //     popups; frontend shows InputErrorDialog.
+  loadInputs: async () => {
+    if (get().osiBusy) return;
+    set({ osiBusy: true });
+    try {
+      const res: OsiLoadResponse = await loadOSI_inputs();
+      if (res.status === 'loaded' && res.data) {
+        // Hydrate ONLY when the backend validated the file. Invalid files
+        // never touch the form — the frontend shows the backend's error_text
+        // and leaves the current values intact.
+        get().populateFromDict(res.data);
+        get().appendLog('success', `Loaded OSI Successfully — ${res.path ?? ''}`.trim());
+      } else if (res.status === 'invalid') {
+        get().showInputErrorDialog(
+          `The OSI file contains invalid values and was not loaded:\n\n${res.error_text ?? ''}`,
+          () => {},
+          { title: 'Invalid OSI File', type: 'warning' },
+        );
+        get().appendLog('warning', 'Load OSI rejected: invalid values.');
+      } else if (res.status === 'error') {
+        get().showInputErrorDialog(
+          res.message ?? 'Could not load OSI file.',
+          () => {},
+          { title: 'Error', type: 'critical' },
+        );
+      }
+      // 'cancelled' → no message, no state change.
+      // Desktop returns silently on cancel (template_page L863-864).
+    } catch (err) {
+      get().showInputErrorDialog(
+        extractApiErrorMessage(err, 'Could not reach the backend to load the OSI file.'),
+        () => {},
+        { title: 'Error', type: 'critical' },
+      );
+    } finally {
+      set({ osiBusy: false });
+    }
+  },
+
   setActiveViewportTab: (activeViewportTab) => set({ activeViewportTab }),
   toggleCrossSection: () => set((s) => ({ showCrossSection: !s.showCrossSection })),
   toggleTopView: () => set((s) => ({ showTopView: !s.showTopView })),
@@ -410,8 +582,6 @@ export const useBridgeStore = create<BridgeState>((set, get) => ({
   togglePlotsView: () => {},
 
   // ── UI-only no-ops ────────────────────────────────────────────────────────
-  saveInputs: () => {},
-  loadInputs: () => {},
   saveLogs: () => {},
   export3DModel: () => {},
   exportCadImage: () => {},

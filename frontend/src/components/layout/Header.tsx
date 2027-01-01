@@ -142,16 +142,13 @@ export const Header: React.FC = () => {
     return () => document.removeEventListener('mousedown', onDocClick);
   }, []);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        saveInputs();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [saveInputs]);
+  // Save/Load keyboard shortcuts are intentionally NOT bound in the browser.
+  // Desktop binds Ctrl+L (Load) and Ctrl+S (Save) — template_page.py L1829/L1836
+  // — but Ctrl+L is reserved by browsers for the address bar and Ctrl+S opens
+  // the browser's own "Save Page As…" dialog. Save/Load stay available via the
+  // hardcoded File menu below and the InputDock Save button. The Ctrl+S/Ctrl+L
+  // text shown on menu rows is the desktop-faithful shortcut label only; it is
+  // not a live web key binding.
 
   const menus: { title: string; items: MenuItem[] }[] = [
     {

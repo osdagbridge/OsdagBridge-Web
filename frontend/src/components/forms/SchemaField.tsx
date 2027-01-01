@@ -249,6 +249,16 @@ const TextOrNumberField: React.FC<{ field: UIFieldSchema }> = ({ field }) => {
 
   useEffect(() => {
     setLocalVal(value !== null && value !== undefined ? String(value) : '');
+    // An external value replacement (Load OSI -> populateFromDict) must clear
+    // the inline error left over from the previously edited value.
+    //
+    // DESKTOP PARALLEL (input_dock.py L1100-1102):
+    //   InputDock.populate_from_dict blocks widget signals while setting values
+    //   (widget.blockSignals(True) / setText / blockSignals(False)) to avoid
+    //   cascading validation callbacks. Web has no QWidget tree; clearing
+    //   validationError here is the equivalent — an externally replaced value
+    //   must not show a stale inline error from a previous edit.
+    setValidationError(undefined);
   }, [value]);
 
   const isGeometric = Boolean(
