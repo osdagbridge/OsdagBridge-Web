@@ -2,7 +2,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useBridgeStore } from '../../../store/useBridgeStore';
 import { fetchAdditionalInputsSchema } from '../../../services/api';
-import { evaluateTypicalSection, loadTypicalDefaults, type TypicalDraft } from '../../../services/typicalSection';
+import { evaluateTypicalSection, loadTypicalDefaults, type TypicalDraft } from '../../../services/additionalInputs';
 import type { AdditionalFieldValues, AdditionalTab } from '../../../types/additionalInputs';
 import { DialogFrame } from '../DialogFrame';
 import { dialogButtonClass } from '../dialogFieldClasses';
@@ -104,7 +104,6 @@ export function AdditionalInputsDialog() {
       setDraft(undefined);
     } else {
       saveTypicalSection(basicInputs, accepted);
-      close(false);
     }
   }
 

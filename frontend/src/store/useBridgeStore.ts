@@ -17,7 +17,7 @@
  *   - No static fallback schema is used; the input dock shows an error state instead.
  */
 import { create } from 'zustand';
-import type { TypicalDraft } from '../services/typicalSection';
+import type { TypicalDraft } from '../services/additionalInputs';
 import { UIFieldSchema, BridgeConstants } from '../types/schema';
 import {
   fetchMaterialCatalogue as apiFetchMaterialCatalogue,

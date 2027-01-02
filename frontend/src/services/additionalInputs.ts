@@ -34,3 +34,13 @@ export async function evaluateTypicalSection(inputs: InputValues, edits: Typical
     throw error;
   }
 }
+
+// Placeholders for the other Additional Inputs tabs.
+
+export async function evaluateMemberProperties() {}
+
+export async function evaluateLoading() {}
+
+export async function evaluateDesignOptions() {}
+
+export async function evaluateDesignOptionsCont() {}
