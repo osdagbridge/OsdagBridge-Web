@@ -412,13 +412,10 @@ export async function validateField(
 }
 
 /* ── OSI Save / Load (the file dialog runs in the browser) ────────────────────
- Names mirror the desktop CustomWindow methods saveOSI_inputs / loadOSI_inputs
- (osdagbridge_desktop/ui/template_page.py). The user's browser shows the file
- dialog and reads or writes the file (services/osiFileIO.ts). The backend only
+The user's browser shows the file dialog and reads or writes the file (services/osiFileIO.ts). The backend only
  converts: a dict to YAML text (serialize) and YAML text to a validated dict
- (parse), using the same Core rules as desktop. No server-side dialog, no server
- disk access.
-*/
+ (parse), using the same Core rules as desktop.
+ */
 
 /** Backend: build the full .osi dict and return its YAML text. */
 export async function serializeOsiInputs(
@@ -435,7 +432,7 @@ export async function parseOsiContent(content: string): Promise<OsiParseResponse
 }
 
 /**
- * Web analog of CustomWindow.saveOSI_inputs (desktop L829-854).
+ * Web analog of CustomWindow.saveOSI_inputs .
  * The save target is opened first so showSaveFilePicker keeps the click's user
  * activation; the serialize request runs after the user has picked a location.
  */
@@ -452,7 +449,7 @@ export async function saveOSI_inputs(
 }
 
 /**
- * Web analog of CustomWindow.loadOSI_inputs (desktop L856-907).
+ * Web analog of CustomWindow.loadOSI_inputs .
  * The browser picks and reads the file; the backend validates it. The store
  * hydrates only when status is "loaded".
  */
@@ -487,7 +484,7 @@ export function extractApiErrorMessage(error: unknown, fallback: string): string
   // Vite dev-proxy error fallback -> { error: "Backend offline", fallback: true }
   // (see vite.config.ts proxy.on('error')).
   if (typeof data?.error === 'string' && data.error.trim()) return data.error;
-  // BFF/other JSON errors may use { message: "..." }.
+  // Backend/other JSON errors may use { message: "..." }.
   if (typeof data?.message === 'string' && data.message.trim()) return data.message;
   if (maybe?.message) return maybe.message;
   return fallback;

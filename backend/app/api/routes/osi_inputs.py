@@ -1,34 +1,9 @@
 """OSI (.osi) serialize/parse endpoints for browser-owned Save/Load.
 
-================================================================================
-DESKTOP EXECUTION REFERENCE (OsdagBridge-Desktop)
-================================================================================
-Desktop Save Input:  OsdagBridge-Desktop/src/osdagbridge_desktop/ui/template_page.py
-                     class CustomWindow, method saveOSI_inputs()   — lines 829-854
-Desktop Load Input:  OsdagBridge-Desktop/src/osdagbridge_desktop/ui/template_page.py
-                     class CustomWindow, method loadOSI_inputs()   — lines 856-907
-
-WHY THE FILE DIALOG IS IN THE BROWSER
-=====================================
-A QFileDialog opened from the backend would appear on the server's display (not the
-user's), would need a GUI toolkit in the backend, and would block the single uvicorn
-event loop while open. The browser now owns the dialog and the file
-bytes (frontend/src/services/api.ts, frontend/src/services/osiFileIO.ts). These routes
-are pure conversions: text in, text or validated dict out. No Qt, no server filesystem.
-
-ENDPOINTS
-=========
+ENDPOINTS : 
 POST /api/v1/inputs/serialize  -> OsiSerializeResponse   (desktop: yaml.dump, L841)
 POST /api/v1/inputs/parse      -> OsiParseResponse       (desktop: safe_load + validate, L868-886)
 
-DIFFERENCES FROM DESKTOP (and why)
-==================================
-1. Save returns YAML text. The browser writes it. No modal popup; the frontend shows its
-   own toast, and desktop's CustomMessageBox.exec() has no server-side equivalent.
-2. Serialize overlays onto dict(BASIC_INPUT_DICT), not the live solved dict. We do not
-   call the solver during Save or Load; solving happens at Design time only.
-3. Parse returns the validated dict only when Core accepts it. The frontend hydrates the
-   form only for status="loaded".
 """
 
 from __future__ import annotations

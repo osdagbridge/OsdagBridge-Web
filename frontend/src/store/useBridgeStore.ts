@@ -435,29 +435,8 @@ export const useBridgeStore = create<BridgeState>((set, get) => ({
       ].slice(-500),
     })),
 
-  // Web counterpart of InputDock.populate_from_dict (desktop
-  // input_dock.py L1076-1120). Replaces form state from a loaded .osi dict.
-  //
-  // DESKTOP (input_dock.py L1076-1120):
-  //   populate_from_dict(data) does:
-  //     1. self.parent.input_dict.clear(); self.parent.input_dict.update(data)
-  //        — mutates the live dict in place, keeping same object reference
-  //     2. Walks every QWidget child whose objectName matches a key in data
-  //        and sets widget text/combo value (QLineEdit.setText / QComboBox)
-  //     3. Signals blocked during widget updates to avoid cascading callbacks
-  //     4. Updates Project Location display and design mode
-  //   Web equivalent: we merge schema defaults + full loaded dict into the
-  //   Zustand store (no QWidget tree exists in the browser).
-  //
-  // WHY THE MERGE STRATEGY (defaults THEN full overlay)
-  // ====================================================
-  // 1. Start from schema defaults so keys absent from the file still render
-  //    (the web schema hides module-type fields like "Module", so a file saved
-  //    by an older web version may lack them).
-  // 2. Then overlay the ENTIRE loaded dict so unknown/future keys round-trip
-  //    unchanged. We never drop keys the backend didn't validate — preserving
-  //    them means a .osi edited by the desktop app keeps all its keys when
-  //    loaded into the web and re-saved.
+  // Web counterpart of InputDock.populate_from_dict 
+  // Replaces form state from a loaded .osi dict.
   populateFromDict: (data) => {
     const defaults: Record<string, any> = {};
     for (const field of get().schema) {
@@ -469,22 +448,7 @@ export const useBridgeStore = create<BridgeState>((set, get) => ({
   },
 
   // Web analog of CustomWindow.saveOSI_inputs (desktop template_page.py L829-854),
-  // invoked by the Header File/Database "Save Input" items and the InputDock
-  // Save button. There is deliberately no Ctrl+S web binding (browser-reserved;
-  // see the note in Header.tsx).
-  //
-  // DESKTOP (template_page.py L829-854):
-  //   saveOSI_inputs() opens QFileDialog.getSaveFileName, then
-  //   yaml.dump(self.input_dict, file), then CustomMessageBox success popup.
-  //   The Save menu entry (create_menu_bar_items L1835-1838) calls
-  //   common_design_func("Save") which then calls saveOSI_inputs().
-  //
-  // DIFFERENCE FROM DESKTOP:
-  //   • No modal popup — returns JSON; frontend shows its own toast/dialog.
-  //   • Does NOT call solve_extend_basic_input_dict (desktop calls it before
-  //     Design only, common_design_func L672-677) — Save/Load are
-  //     serialization-only.
-  //   • Busy flag prevents duplicate dialogs while one is pending.
+  // invoked by the Header File/Database "Save Input" items and the InputDock save button. 
   saveInputs: async () => {
     // Guard #1: one file dialog at a time. A second click must not open a second
     // dialog while the first is open (per-tab guard).
@@ -505,8 +469,7 @@ export const useBridgeStore = create<BridgeState>((set, get) => ({
           { title: 'Unsaved File', type: 'warning' },
         );
       }
-      // 'cancelled' mirrors desktop: no message, no state change.
-      // Desktop returns silently on cancel (template_page L836-837).
+      
     } catch (err) {
       get().showInputErrorDialog(
         extractApiErrorMessage(err, 'Could not reach the backend to save the OSI file.'),
@@ -520,21 +483,7 @@ export const useBridgeStore = create<BridgeState>((set, get) => ({
     }
   },
 
-  // Web analog of CustomWindow.loadOSI_inputs (desktop template_page.py L856-907),
-  // invoked by the Header File → Load Input menu item.
-  //
-  // DESKTOP (template_page.py L856-907):
-  //   loadOSI_inputs() opens QFileDialog.getOpenFileName, yaml.safe_load(f),
-  //   validate_osi_inputs(data), then self.input_dock.populate_from_dict(data),
-  //   then CAD refresh (try/except), then CustomMessageBox success popup.
-  //
-  // DIFFERENCE FROM DESKTOP:
-  //   • Validation happens before returning data; frontend populates its Zustand
-  //     store via populateFromDict instead of mutating live QWidgets.
-  //   • Desktop re-renders CAD after load (template_page L891-894); web CAD
-  //     views are not yet wired to the store.
-  //   • Invalid/cancelled outcomes return JSON statuses instead of modal
-  //     popups; frontend shows InputErrorDialog.
+  // Web analog of CustomWindow.loadOSI_inputs invoked by the Header File → Load Input menu item.
   loadInputs: async () => {
     if (get().osiBusy) return;
     set({ osiBusy: true });

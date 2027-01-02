@@ -1,18 +1,12 @@
 /**
  * osiFileIO.ts: browser-side file dialogs for .osi Save/Load.
  *
- * WHY THIS FILE EXISTS
- * ====================
- * Desktop opens QFileDialog.getSaveFileName / getOpenFileName on the user's own
- * machine (template_page.py L829-907). A web page cannot see or pick paths on the
- * user's disk except through the browser, so:
  *   - Load: a hidden <input type="file" accept=".osi"> opens the system dialog.
  *   - Save: window.showSaveFilePicker (Chromium) returns a writable handle. Where it
  *     is missing (Firefox, Safari), the text is downloaded and the browser's own
  *     download flow chooses the folder.
  *
- * WHY THE SAVE TARGET IS OPENED BEFORE THE CONTENT IS FETCHED
- * ===========================================================
+ * WHY THE SAVE TARGET IS OPENED BEFORE THE CONTENT IS FETCHED :
  * showSaveFilePicker needs transient user activation (a click within a few seconds).
  * Opening it first, before the serialize request, keeps the click's activation.
  */

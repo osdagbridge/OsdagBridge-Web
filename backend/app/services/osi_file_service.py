@@ -1,58 +1,10 @@
-"""OSI (.osi YAML) conversion helpers: Qt-free, filesystem-free.
+"""OSI (.osi to YAML) conversion helpers
 
-================================================================================
-DESKTOP EXECUTION REFERENCE (OsdagBridge-Desktop)
-================================================================================
-Desktop Save Input:  OsdagBridge-Desktop/src/osdagbridge_desktop/ui/template_page.py
-                     class CustomWindow, method saveOSI_inputs()   — lines 829-854
-Desktop Load Input:  OsdagBridge-Desktop/src/osdagbridge_desktop/ui/template_page.py
-                     class CustomWindow, method loadOSI_inputs()   — lines 856-907
-Desktop input_dict:  OsdagBridge-Desktop/src/osdagbridge_desktop/ui/template_page.py
-                     CustomWindow.__init__ — line 121:
-                     self.input_dict = dict(BASIC_INPUT_DICT)
-Desktop BASIC_INPUT_DICT: OsdagBridge-Core/src/osdagbridge_core/core/bridge_types/plate_girder/defaults.py
-                          BASIC_INPUT_DICT = {...} — lines 158-178
-Desktop validate_osi_inputs: OsdagBridge-Core/src/osdagbridge_core/core/utils/osi_validator.py
-                             validate_osi_inputs() — lines 217-219
-                             OsiValidationResult class — lines 62-78
-
-DESKTOP SAVE SERIALIZATION (template_page.py L839-841):
-  with open(filePath, 'w') as input_file:
-      yaml.dump(self.input_dict, input_file)
-  — Default style: no Dumper, no sort_keys, no encoding argument.
-
-DESKTOP LOAD PARSING (template_page.py L866-871):
-  with open(filePath, "r") as f:
-      data = yaml.safe_load(f)
-  if not isinstance(data, dict):
-      raise ValueError("File does not contain a valid input dictionary.")
-  — yaml.safe_load only (never constructs objects).
-
-DESKTOP VALIDATION (template_page.py L876):
-  validation = validate_osi_inputs(data)
-
-DESKTOP INPUT_DICT INITIALIZATION (template_page.py L121):
-  self.input_dict = dict(BASIC_INPUT_DICT)
-
-WHY THIS MODULE EXISTS
-======================
 The browser now picks the .osi file and writes or reads its bytes
 (frontend/src/services/osiFileIO.ts). The backend keeps only the rules that must
 match the desktop: what a saved dict contains (build_save_dict), how it is
 serialized (dump_osi), and how a loaded file is parsed and validated
-(parse_osi_text, validate_osi). Nothing here touches Qt or the server's disk.
-
-DIFFERENCES FROM DESKTOP (and why)
-==================================
-1. Writing: desktop truncates the target with open('w') before dumping. The browser
-   writes the returned text through the file handle the user chose (or a download),
-   so the server never writes a user file and never needs a dialog.
-2. build_save_dict overlays onto dict(BASIC_INPUT_DICT): the desktop saves the live
-   self.input_dict. The web schema hides module-type fields (e.g. "Module"), so a browser
-   payload alone is incomplete. We deliberately do NOT call solve_extend_basic_input_dict
-   here: desktop calls it only before Design (template_page L672-677).
-3. validate_osi is a thin wrapper: it returns Core's OsiValidationResult unchanged. No
-   validation rule is re-implemented here.
+(parse_osi_text, validate_osi).
 """
 
 from __future__ import annotations
