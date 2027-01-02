@@ -18,6 +18,7 @@
  */
 import { create } from 'zustand';
 import { UIFieldSchema, BridgeConstants } from '../types/schema';
+import { OsiLoadResponse } from '../types/osi';
 import {
   fetchMaterialCatalogue as apiFetchMaterialCatalogue,
   type MaterialCatalogue,
@@ -28,6 +29,9 @@ import {
   fetchBasicSchema,
   fetchSteelMaterials,
   fetchConcreteMaterials,
+  saveOSI_inputs,
+  loadOSI_inputs,
+  extractApiErrorMessage,
   type ConcreteMaterial,
   type SteelMaterial,
 } from '../services/api';
@@ -137,9 +141,17 @@ interface BridgeState {
   ) => void;
   dismissInputErrorDialog: () => void;
 
+  // OSI Save/Load (file dialog in the browser; backend serializes and validates)
+  /** Web analog of CustomWindow.saveOSI_inputs (browser save dialog). */
+  saveInputs: () => Promise<void>;
+  /** Web analog of CustomWindow.loadOSI_inputs (browser open dialog). */
+  loadInputs: () => Promise<void>;
+  /** Web analog of InputDock.populate_from_dict: replace form state from an OSI dict. */
+  populateFromDict: (data: Record<string, any>) => void;
+  appendLog: (level: LogEntry['level'], message: string) => void;
+  osiBusy: boolean;
+
   // UI-only no-ops (kept so existing JSX references compile)
-  saveInputs: () => void;
-  loadInputs: () => void;
   saveLogs: () => void;
   export3DModel: (format: string) => void;
   exportCadImage: () => void;
@@ -216,6 +228,9 @@ export const useBridgeStore = create<BridgeState>((set, get) => ({
 
   // ── Input Error Dialog ─────────────────────────────────────────────────────
   inputErrorDialog: null,
+
+  // ── OSI Save/Load ──────────────────────────────────────────────────────────
+  osiBusy: false,
 
   // ── Viewport (display-only, drives Header button state) ───────────────────
   activeViewportTab: 'dual',
@@ -403,6 +418,110 @@ export const useBridgeStore = create<BridgeState>((set, get) => ({
   showInputErrorDialog: (message, onOk, options) => set({ inputErrorDialog: { message, onOk, ...options } }),
   dismissInputErrorDialog: () => set({ inputErrorDialog: null }),
 
+  // Append a log entry to the LogDock, mirroring desktop's log pane.
+  // Desktop: template_page.py save_log_messages() writes log pane text to file
+  // (L1798-1822); web appends to Zustand store instead (no native log file yet).
+  // Capped at 500 entries so repeated saves/actions can't grow the array.
+  appendLog: (level, message) =>
+    set((state) => ({
+      logs: [
+        ...state.logs,
+        {
+          id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          timestamp: formatLogTimestamp(),
+          level,
+          message,
+        },
+      ].slice(-500),
+    })),
+
+  // Web counterpart of InputDock.populate_from_dict 
+  // Replaces form state from a loaded .osi dict.
+  populateFromDict: (data) => {
+    const defaults: Record<string, any> = {};
+    for (const field of get().schema) {
+      if (field.default !== undefined && field.default !== null) {
+        defaults[field.key] = field.default;
+      }
+    }
+    set({ inputs: { ...defaults, ...(data ?? {}) } });
+  },
+
+  // Web analog of CustomWindow.saveOSI_inputs (desktop template_page.py L829-854),
+  // invoked by the Header File/Database "Save Input" items and the InputDock save button. 
+  saveInputs: async () => {
+    // Guard #1: one file dialog at a time. A second click must not open a second
+    // dialog while the first is open (per-tab guard).
+    if (get().osiBusy) return;
+    // Guard #2: match the InputDock Save button's disabled condition
+    // (isLocked || schema empty). Menu/button clicks must not open a dialog
+    // when inputs are locked or the schema hasn't loaded.
+    if (get().isLocked || get().schema.length === 0) return;
+    set({ osiBusy: true });
+    try {
+      const res = await saveOSI_inputs(get().inputs);
+      if (res.status === 'saved') {
+        get().appendLog('success', `Saved OSI Successfully — ${res.path ?? ''}`.trim());
+      } else if (res.status === 'error') {
+        get().showInputErrorDialog(
+          res.message ?? 'The OSI file could not be saved.',
+          () => {},
+          { title: 'Unsaved File', type: 'warning' },
+        );
+      }
+      
+    } catch (err) {
+      get().showInputErrorDialog(
+        extractApiErrorMessage(err, 'Could not reach the backend to save the OSI file.'),
+        () => {},
+        { title: 'Unsaved File', type: 'critical' },
+      );
+    } finally {
+      // ALWAYS clear the busy flag so the UI doesn't stay stuck in
+      // "Working…" state even if the request threw.
+      set({ osiBusy: false });
+    }
+  },
+
+  // Web analog of CustomWindow.loadOSI_inputs invoked by the Header File → Load Input menu item.
+  loadInputs: async () => {
+    if (get().osiBusy) return;
+    set({ osiBusy: true });
+    try {
+      const res: OsiLoadResponse = await loadOSI_inputs();
+      if (res.status === 'loaded' && res.data) {
+        // Hydrate ONLY when the backend validated the file. Invalid files
+        // never touch the form — the frontend shows the backend's error_text
+        // and leaves the current values intact.
+        get().populateFromDict(res.data);
+        get().appendLog('success', `Loaded OSI Successfully — ${res.path ?? ''}`.trim());
+      } else if (res.status === 'invalid') {
+        get().showInputErrorDialog(
+          `The OSI file contains invalid values and was not loaded:\n\n${res.error_text ?? ''}`,
+          () => {},
+          { title: 'Invalid OSI File', type: 'warning' },
+        );
+        get().appendLog('warning', 'Load OSI rejected: invalid values.');
+      } else if (res.status === 'error') {
+        get().showInputErrorDialog(
+          res.message ?? 'Could not load OSI file.',
+          () => {},
+          { title: 'Error', type: 'critical' },
+        );
+      }
+      // 'cancelled' → no message, no state change.
+      // Desktop returns silently on cancel (template_page L863-864).
+    } catch (err) {
+      get().showInputErrorDialog(
+        extractApiErrorMessage(err, 'Could not reach the backend to load the OSI file.'),
+        () => {},
+        { title: 'Error', type: 'critical' },
+      );
+    } finally {
+      set({ osiBusy: false });
+    }
+  },
+
   setActiveViewportTab: (activeViewportTab) => set({ activeViewportTab }),
   toggleCrossSection: () => set((s) => ({ showCrossSection: !s.showCrossSection })),
   toggleTopView: () => set((s) => ({ showTopView: !s.showTopView })),
@@ -410,8 +529,6 @@ export const useBridgeStore = create<BridgeState>((set, get) => ({
   togglePlotsView: () => {},
 
   // ── UI-only no-ops ────────────────────────────────────────────────────────
-  saveInputs: () => {},
-  loadInputs: () => {},
   saveLogs: () => {},
   export3DModel: () => {},
   exportCadImage: () => {},
