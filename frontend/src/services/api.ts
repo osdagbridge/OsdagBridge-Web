@@ -416,8 +416,7 @@ export async function validateField(
  (osdagbridge_desktop/ui/template_page.py). The user's browser shows the file
  dialog and reads or writes the file (services/osiFileIO.ts). The backend only
  converts: a dict to YAML text (serialize) and YAML text to a validated dict
- (parse), using the same Core rules as desktop. No server-side dialog, no server
- disk access.
+ (parse), using the same Core rules as desktop.
 */
 
 /** Backend: build the full .osi dict and return its YAML text. */
@@ -487,7 +486,7 @@ export function extractApiErrorMessage(error: unknown, fallback: string): string
   // Vite dev-proxy error fallback -> { error: "Backend offline", fallback: true }
   // (see vite.config.ts proxy.on('error')).
   if (typeof data?.error === 'string' && data.error.trim()) return data.error;
-  // BFF/other JSON errors may use { message: "..." }.
+  // Backend/other JSON errors may use { message: "..." }.
   if (typeof data?.message === 'string' && data.message.trim()) return data.message;
   if (maybe?.message) return maybe.message;
   return fallback;

@@ -16,7 +16,7 @@ The browser picks and writes the file; these routes are pure conversions. See ro
 
 The application menu bar is a frontend-only, hardcoded tree in
 frontend/src/components/layout/Header.tsx. There is intentionally NO backend
-menu-registry endpoint: the menu chrome must keep working when the BFF is
+menu-registry endpoint: the menu chrome must keep working when the Backend is
 unavailable.
 """
 from fastapi import APIRouter
