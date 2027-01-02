@@ -17,8 +17,8 @@
  *   - GET  /materials/steel   -> fetchSteelMaterials
  *   - GET  /materials/concrete-> fetchConcreteMaterials
  *   - GET  /sections/rolled   -> fetchRolledSections
- *   - POST /inputs/save         -> saveOSI_inputs
- *   - POST /inputs/load         -> loadOSI_inputs
+ *   - POST /inputs/serialize    -> serializeOsiInputs (browser writes the file)
+ *   - POST /inputs/parse        -> parseOsiContent (browser reads the file)
  *
  * Notes:
  * All material, section, and location data is fetched directly from the backend
@@ -27,7 +27,19 @@
 import axios from 'axios';
 import { UIFieldSchema, ValidateFieldResponse, BridgeConstants } from '../types/schema';
 import { WeatherData, CoordinateLookup } from '../types/location';
-import { OsiSaveResponse, OsiLoadResponse } from '../types/osi';
+import {
+  OsiSaveResponse,
+  OsiLoadResponse,
+  OsiSerializeResponse,
+  OsiParseResponse,
+} from '../types/osi';
+import {
+  OSI_DEFAULT_FILE_NAME,
+  openOsiSaveTarget,
+  pickOsiFile,
+  readOsiFile,
+  writeOsiSaveTarget,
+} from './osiFileIO';
 
 export const apiClient = axios.create({
   baseURL: ((import.meta as any).env?.VITE_API_BASE_URL as string) || '/api/v1',
@@ -399,39 +411,68 @@ export async function validateField(
   }
 }
 
-/* ── OSI Save / Load (native QFileDialog runs in the BFF) ─────────────────────
+/* ── OSI Save / Load (the file dialog runs in the browser) ────────────────────
  Names mirror the desktop CustomWindow methods saveOSI_inputs / loadOSI_inputs
- (osdagbridge_desktop/ui/template_page.py). The BFF opens the real QFileDialog
- and reuses osdagbridge_core validation/defaults; the browser only sends/recvs
- the input dictionary.
- WHY timeout: 0
- ==============
- The shared axios client defaults to a 5000 ms timeout, but a native file
- dialog can stay open for minutes while the user navigates folders. A 5 s
- timeout would abort a perfectly valid save/load mid-dialog. timeout: 0
- disables the per-request timeout so the request stays pending until the
- user chooses or cancels. The store's osiBusy guard prevents duplicate
- dialogs while one is pending.
+ (osdagbridge_desktop/ui/template_page.py). The user's browser shows the file
+ dialog and reads or writes the file (services/osiFileIO.ts). The backend only
+ converts: a dict to YAML text (serialize) and YAML text to a validated dict
+ (parse), using the same Core rules as desktop. No server-side dialog, no server
+ disk access.
 */
-export async function saveOSI_inputs(
+
+/** Backend: build the full .osi dict and return its YAML text. */
+export async function serializeOsiInputs(
   inputs: Record<string, unknown>,
-): Promise<OsiSaveResponse> {
-  // The BFF opens QFileDialog.getSaveFileName and writes the dict via
-  // osi_file_service.write_osi (atomic temp file + os.replace). The path is
-  // chosen by the user in the dialog — never from this request body — so a
-  // malicious page cannot force an arbitrary filesystem write.
-  const res = await apiClient.post<OsiSaveResponse>('/inputs/save', { inputs }, { timeout: 0 });
+): Promise<OsiSerializeResponse> {
+  const res = await apiClient.post<OsiSerializeResponse>('/inputs/serialize', { inputs });
   return res.data;
 }
 
-// timeout: 0 — same rationale as saveOSI_inputs (dialog can stay open minutes).
-export async function loadOSI_inputs(): Promise<OsiLoadResponse> {
-  // The BFF opens QFileDialog.getOpenFileName, parses with yaml.safe_load
-  // (never constructs objects), validates via Core's validate_osi_inputs,
-  // and returns the dict only if valid. The frontend hydrates the form only
-  // when status="loaded" — invalid files never touch the form state.
-  const res = await apiClient.post<OsiLoadResponse>('/inputs/load', {}, { timeout: 0 });
+/** Backend: parse YAML text and validate it with Core (desktop L866-886). */
+export async function parseOsiContent(content: string): Promise<OsiParseResponse> {
+  const res = await apiClient.post<OsiParseResponse>('/inputs/parse', { content });
   return res.data;
+}
+
+/**
+ * Web analog of CustomWindow.saveOSI_inputs (desktop L829-854).
+ * The save target is opened first so showSaveFilePicker keeps the click's user
+ * activation; the serialize request runs after the user has picked a location.
+ */
+export async function saveOSI_inputs(
+  inputs: Record<string, unknown>,
+): Promise<OsiSaveResponse> {
+  const target = await openOsiSaveTarget(OSI_DEFAULT_FILE_NAME);
+  if (!target) {
+    return { status: 'cancelled', cancelled: true, key_count: 0 };
+  }
+  const { content, key_count } = await serializeOsiInputs(inputs);
+  const path = await writeOsiSaveTarget(target, content);
+  return { status: 'saved', cancelled: false, path, key_count };
+}
+
+/**
+ * Web analog of CustomWindow.loadOSI_inputs (desktop L856-907).
+ * The browser picks and reads the file; the backend validates it. The store
+ * hydrates only when status is "loaded".
+ */
+export async function loadOSI_inputs(): Promise<OsiLoadResponse> {
+  const file = await pickOsiFile();
+  if (!file) {
+    return { status: 'cancelled', cancelled: true, errors: [], warnings: [] };
+  }
+  const content = await readOsiFile(file);
+  const res = await parseOsiContent(content);
+  return {
+    status: res.status,
+    cancelled: false,
+    path: file.name,
+    data: res.data ?? null,
+    errors: res.errors ?? [],
+    warnings: res.warnings ?? [],
+    error_text: res.error_text ?? null,
+    message: res.message ?? null,
+  };
 }
 
 /** Extract a user-facing message from an Axios/unknown error. */
@@ -441,11 +482,10 @@ export function extractApiErrorMessage(error: unknown, fallback: string): string
     message?: string;
   };
   const data = maybe?.response?.data;
-  // FastAPI HTTPException -> { detail: "..." } (e.g. 503 native dialog unavailable).
+  // FastAPI HTTPException -> { detail: "..." }.
   if (typeof data?.detail === 'string' && data.detail.trim()) return data.detail;
   // Vite dev-proxy error fallback -> { error: "Backend offline", fallback: true }
-  // (see vite.config.ts proxy.on('error')). Without this branch the friendly
-  // proxy message is dropped and the user only sees Axios's generic status text.
+  // (see vite.config.ts proxy.on('error')).
   if (typeof data?.error === 'string' && data.error.trim()) return data.error;
   // BFF/other JSON errors may use { message: "..." }.
   if (typeof data?.message === 'string' && data.message.trim()) return data.message;
