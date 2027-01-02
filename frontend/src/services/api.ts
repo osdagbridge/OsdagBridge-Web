@@ -22,6 +22,7 @@
  */
 
 import axios from 'axios';
+import type { AdditionalTab } from '../types/additionalInputs';
 import { UIFieldSchema, ValidateFieldResponse, BridgeConstants } from '../types/schema';
 import { WeatherData, CoordinateLookup } from '../types/location';
 
@@ -364,9 +365,17 @@ export async function fetchRolledSections(): Promise<RolledSection[]> {
   }
 }
 
-/** Display-only — no additional inputs content in UI preview mode. */
-export async function fetchAdditionalInputsSchema(): Promise<unknown[]> {
-  return [];
+// The layout is independent of project inputs. Share it across dialog openings.
+let additionalSchema: Promise<AdditionalTab[]> | undefined;
+
+export function fetchAdditionalInputsSchema() {
+  additionalSchema ??= apiClient.get<AdditionalTab[]>('/schema/additional')
+    .then(response => response.data)
+    .catch(error => {
+      additionalSchema = undefined;
+      throw error;
+    });
+  return additionalSchema;
 }
 
 /**

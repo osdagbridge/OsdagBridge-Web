@@ -3,7 +3,7 @@ from app.api.schema import router as schema_router
 from app.api.materials import router as material_router
 from app.api.validate import router as validate_router
 from app.api.sections import router as sections_router
-from app.api.additional_input_schema import router as additional_input_router
+from app.api.additional_inputs import router as additional_input_router
 from app.api.location import router as location_router
 from app.api.keys_and_constants import router as keys_constants_router
 

@@ -17,6 +17,7 @@
  *   - No static fallback schema is used; the input dock shows an error state instead.
  */
 import { create } from 'zustand';
+import type { TypicalDraft } from '../services/additionalInputs';
 import { UIFieldSchema, BridgeConstants } from '../types/schema';
 import {
   fetchMaterialCatalogue as apiFetchMaterialCatalogue,
@@ -75,6 +76,9 @@ interface BridgeState {
   isLocationModalOpen: boolean;
   materialDialog: MaterialDialogSelection | null;
   materialCatalogue: MaterialCatalogue | null;
+  isAdditionalInputsOpen: boolean;
+  savedTypicalSection: (TypicalDraft & { basicInputs: string }) | null;
+  requiredFieldErrors: string[];
 
   // ── UI dock visibility ─────────────────────────────────────────────────────
   isDockCollapsed: boolean;
@@ -114,6 +118,11 @@ interface BridgeState {
   updateField: (key: string, value: any) => void;
   setMaterialDialog: (selection: MaterialDialogSelection | null) => void;
   fetchMaterialCatalogue: (refresh?: boolean) => Promise<MaterialCatalogue>;
+  updateAdditionalInput: (key: string, value: any) => void;
+  updateMultipleAdditionalInputs: (values: Record<string, any>) => void;
+  resetAdditionalInputsDefaults: () => void;
+  saveTypicalSection: (basicInputs: string, draft?: TypicalDraft) => void;
+  setAdditionalInputsOpen: (open: boolean) => void;
   toggleLock: () => void;
   toggleDock: () => void;
   toggleOutputDock: () => void;
@@ -145,7 +154,6 @@ interface BridgeState {
   exportCadImage: () => void;
   runDesign: () => void;
   resetInputs: () => void;
-  setAdditionalInputsOpen: (open: boolean) => void;
   setSteelDesignModalOpen: (open: boolean) => void;
   setTransverseDesignModalOpen: (open: boolean) => void;
   setDeckDesignModalOpen: (open: boolean) => void;
@@ -186,6 +194,9 @@ export const useBridgeStore = create<BridgeState>((set, get) => ({
   isLocationModalOpen: false,
   materialDialog: null,
   materialCatalogue: null,
+  isAdditionalInputsOpen: false,
+  savedTypicalSection: null,
+  requiredFieldErrors: [],
 
   // ── Dock state ─────────────────────────────────────────────────────────────
   isDockCollapsed: false,
@@ -322,6 +333,7 @@ export const useBridgeStore = create<BridgeState>((set, get) => ({
   updateField: (key, value) => {
     set((state) => ({
       inputs: { ...state.inputs, [key]: value },
+      requiredFieldErrors: state.requiredFieldErrors.filter((fieldKey) => fieldKey !== key),
     }));
   },
 
@@ -339,6 +351,43 @@ export const useBridgeStore = create<BridgeState>((set, get) => ({
         .finally(() => { materialCataloguePromise = null; });
     }
     return materialCataloguePromise;
+  },
+
+  updateAdditionalInput: (key, value) =>
+    set((state) => ({
+      additionalInputs: { ...state.additionalInputs, [key]: value },
+    })),
+
+  updateMultipleAdditionalInputs: (values) =>
+    set((state) => ({
+      additionalInputs: { ...state.additionalInputs, ...values },
+    })),
+
+  resetAdditionalInputsDefaults: () => set({ additionalInputs: {} }),
+
+  saveTypicalSection: (basicInputs, draft) => set({
+    savedTypicalSection: draft ? { ...draft, basicInputs } : null,
+  }),
+  setAdditionalInputsOpen: (open) => {
+    if (!open) {
+      set({ isAdditionalInputsOpen: false });
+      return;
+    }
+    const { schema, inputs, showInputErrorDialog } = get();
+    if (!schema.length) {
+      showInputErrorDialog('Load Basic Inputs first.', () => {});
+      return;
+    }
+    // Both entry points use schema-required fields, including the saved Project Location object.
+    const missing = schema.filter((field) => field.required && String(inputs[field.key] ?? '').trim() === '');
+    if (missing.length) {
+      const message = ['Please fill in the required(*) fields before proceeding:',
+        ...missing.map((field) => ' - ' + field.label.replace(/\n/g, ' '))].join('\n');
+      set({ isAdditionalInputsOpen: false, requiredFieldErrors: missing.map((field) => field.key) });
+      showInputErrorDialog(message, () => {}, { title: 'Empty Required Fields', type: 'critical' });
+      return;
+    }
+    set({ requiredFieldErrors: [], isAdditionalInputsOpen: true });
   },
 
   toggleLock: () => set((state) => ({ isLocked: !state.isLocked })),
@@ -417,7 +466,6 @@ export const useBridgeStore = create<BridgeState>((set, get) => ({
   exportCadImage: () => {},
   runDesign: () => {},
   resetInputs: () => {},
-  setAdditionalInputsOpen: () => {},
   setSteelDesignModalOpen: () => {},
   setTransverseDesignModalOpen: () => {},
   setDeckDesignModalOpen: () => {},
