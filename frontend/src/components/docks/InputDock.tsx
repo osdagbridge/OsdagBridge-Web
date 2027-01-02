@@ -1,7 +1,6 @@
 /**
  * InputDock.tsx
  * Input dock component styled with Tailwind CSS utility classes.
- * suggestion : add osiBusy to saveInputs button disabled state and label to indicate when a native QFileDialog is open on the server.
  */
 
 import React, { useEffect, useState, useRef } from 'react';
