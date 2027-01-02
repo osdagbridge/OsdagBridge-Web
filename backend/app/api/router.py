@@ -10,9 +10,9 @@ included here, or it will silently never receive requests.
 
 OSI SAVE/LOAD ROUTER
 ====================
-osi_inputs_router -> POST /api/v1/inputs/save  (saveOSI_inputs)
-                     POST /api/v1/inputs/load  (loadOSI_inputs)
-Native QFileDialog + Core-backed OSI serialization; see routes/osi_inputs.py.
+osi_inputs_router -> POST /api/v1/inputs/serialize  (dict -> .osi YAML text)
+                     POST /api/v1/inputs/parse      (.osi YAML text -> validated dict)
+The browser picks and writes the file; these routes are pure conversions. See routes/osi_inputs.py.
 
 The application menu bar is a frontend-only, hardcoded tree in
 frontend/src/components/layout/Header.tsx. There is intentionally NO backend

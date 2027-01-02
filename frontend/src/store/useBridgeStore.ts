@@ -141,10 +141,10 @@ interface BridgeState {
   ) => void;
   dismissInputErrorDialog: () => void;
 
-  // OSI Save/Load (wired to the BFF native-dialog endpoints)
-  /** Web analog of CustomWindow.saveOSI_inputs (via the BFF native dialog). */
+  // OSI Save/Load (file dialog in the browser; backend serializes and validates)
+  /** Web analog of CustomWindow.saveOSI_inputs (browser save dialog). */
   saveInputs: () => Promise<void>;
-  /** Web analog of CustomWindow.loadOSI_inputs (via the BFF native dialog). */
+  /** Web analog of CustomWindow.loadOSI_inputs (browser open dialog). */
   loadInputs: () => Promise<void>;
   /** Web analog of InputDock.populate_from_dict: replace form state from an OSI dict. */
   populateFromDict: (data: Record<string, any>) => void;
@@ -486,10 +486,8 @@ export const useBridgeStore = create<BridgeState>((set, get) => ({
   //     serialization-only.
   //   • Busy flag prevents duplicate dialogs while one is pending.
   saveInputs: async () => {
-    // Guard #1: one native dialog at a time. The BFF's QFileDialog is modal and
-    // blocks the single uvicorn event loop; a second click must not queue a
-    // second dialog while the first is open (per-tab guard; cross-tab is
-    // documented as a known single-user trade-off).
+    // Guard #1: one file dialog at a time. A second click must not open a second
+    // dialog while the first is open (per-tab guard).
     if (get().osiBusy) return;
     // Guard #2: match the InputDock Save button's disabled condition
     // (isLocked || schema empty). Menu/button clicks must not open a dialog
