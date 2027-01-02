@@ -1,4 +1,8 @@
-import type { AdditionalFieldValues, InputValues } from '../types/additionalInputs';
+import type {
+  AdditionalDefaultsResponse,
+  AdditionalFieldValues,
+  InputValues,
+} from '../types/additionalInputs';
 import { apiClient } from './api';
 
 export interface TypicalEdit { key: string; value: string }
@@ -44,3 +48,21 @@ export async function evaluateLoading() {}
 export async function evaluateDesignOptions() {}
 
 export async function evaluateDesignOptionsCont() {}
+
+export async function fetchAdditionalInputsDefaults(inputs: InputValues, signal?: AbortSignal) {
+  const { data } = await apiClient.post<AdditionalDefaultsResponse>('/additional-inputs/defaults', { inputs }, { signal });
+  return data;
+}
+
+export async function computeLoadingValues(
+  values: Record<string, any>,
+  inputs: InputValues,
+  signal?: AbortSignal,
+) {
+  const { data } = await apiClient.post<{ computed: Record<string, string> }>(
+    '/additional-inputs/compute-loading',
+    { values, inputs },
+    { signal },
+  );
+  return data.computed;
+}

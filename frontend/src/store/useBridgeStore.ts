@@ -118,6 +118,9 @@ interface BridgeState {
   updateField: (key: string, value: any) => void;
   setMaterialDialog: (selection: MaterialDialogSelection | null) => void;
   fetchMaterialCatalogue: (refresh?: boolean) => Promise<MaterialCatalogue>;
+  updateAdditionalInput: (key: string, value: any) => void;
+  updateMultipleAdditionalInputs: (values: Record<string, any>) => void;
+  resetAdditionalInputsDefaults: () => void;
   saveTypicalSection: (basicInputs: string, draft?: TypicalDraft) => void;
   setAdditionalInputsOpen: (open: boolean) => void;
   toggleLock: () => void;
@@ -349,6 +352,18 @@ export const useBridgeStore = create<BridgeState>((set, get) => ({
     }
     return materialCataloguePromise;
   },
+
+  updateAdditionalInput: (key, value) =>
+    set((state) => ({
+      additionalInputs: { ...state.additionalInputs, [key]: value },
+    })),
+
+  updateMultipleAdditionalInputs: (values) =>
+    set((state) => ({
+      additionalInputs: { ...state.additionalInputs, ...values },
+    })),
+
+  resetAdditionalInputsDefaults: () => set({ additionalInputs: {} }),
 
   saveTypicalSection: (basicInputs, draft) => set({
     savedTypicalSection: draft ? { ...draft, basicInputs } : null,
